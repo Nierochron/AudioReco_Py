@@ -166,7 +166,18 @@ class AppUI:
         self.commands_listbox = None
         self.lang_var = tk.StringVar(value="ru")
         
+        self._build_menu()
         self._build_ui()
+    
+    def _build_menu(self):
+        menubar = tk.Menu(self.root)
+        self.root.config(menu=menubar)
+        
+        file_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="File", menu=file_menu)
+        file_menu.add_command(label="Hide to Tray", command=self.app.hide_to_tray)
+        file_menu.add_separator()
+        file_menu.add_command(label="Exit", command=self.root.quit)
     
     def _build_ui(self):
         container = tk.Frame(self.root, bg=COLORS["bg_main"])

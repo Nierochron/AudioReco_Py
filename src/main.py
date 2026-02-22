@@ -9,9 +9,14 @@ import json
 import os
 from gui import ModernStyle, AppUI, COLORS
 
+try:
+    from pystray import Icon, Menu, MenuItem
+    from PIL import Image, ImageDraw
+    TRAY_AVAILABLE = True
+except ImportError:
+    TRAY_AVAILABLE = False
 
-CONFIG_FILE = "assistant_config.json"
-
+CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assistant_config.json")
 
 class SpeechRecognizer:
     def __init__(self):
@@ -38,6 +43,7 @@ class SpeechRecognizer:
         except sr.RequestError:
             return ""
 
+ 
 
 class SpeechRecognitionApp:
     def __init__(self, root):
@@ -54,10 +60,13 @@ class SpeechRecognitionApp:
         self.initialized = False
         self.log_queue = queue.Queue()
         self.mic_name = None
+        self.tray_icon = None
         
         self.ui = AppUI(root, self)
         self._load_config()
         self._process_log_queue()
+        
+        self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
 
     def _save_config(self):
         data = {"commands": self.commands, "mic_name": self.mic_name}
@@ -139,11 +148,16 @@ class SpeechRecognitionApp:
                 pass
 
     def execute_command(self, text):
+        text = text.lower().strip()
+
         for keyword, action in self.commands.items():
             if all(word in text for word in keyword.split()):
-                subprocess.Popen(shlex.split(action))
-                self.log(f"Executing: {action}")
-                return
+                try:
+                    subprocess.Popen(shlex.split(action))
+                    self.log(f"Executing: {action}")
+                except Exception as e:
+                    self.log(f"Execution error: {str(e)}")
+            return
 
     def _append_live_text(self, text):
         self.ui.live_text.insert(tk.END, text + "\n")
@@ -161,6 +175,57 @@ class SpeechRecognitionApp:
         except queue.Empty:
             pass
         self.root.after(100, self._process_log_queue)
+
+    def _create_tray_icon(self):
+        if not TRAY_AVAILABLE:
+            return None
+        
+        image = Image.new('RGB', (64, 64), color=(59, 130, 246))
+        draw = ImageDraw.Draw(image)
+        draw.text((20, 25), "VA", fill=(255, 255, 255))
+        
+        menu = Menu(
+            MenuItem("Show", self.show_from_tray),
+            MenuItem("Exit", self.exit_app)
+        )
+        
+        icon = Icon("Voice Assistant", image, menu=menu)
+        return icon
+    
+    def hide_to_tray(self):
+        if not TRAY_AVAILABLE:
+            messagebox.showwarning("Warning", "Tray feature not available. Install pystray and Pillow.")
+            return
+        
+        self.root.withdraw()
+        self.log("Application hidden to tray")
+        
+        if self.tray_icon is None:
+            self.tray_icon = self._create_tray_icon()
+        
+        if self.tray_icon:
+            threading.Thread(target=self.tray_icon.run, daemon=True).start()
+    
+    def show_from_tray(self):
+        self.root.deiconify()
+        self.root.lift()
+        self.log("Application restored from tray")
+        
+        if self.tray_icon:
+            self.tray_icon.stop()
+            self.tray_icon = None
+    
+    def on_closing(self):
+        self.listening = False
+        if self.tray_icon:
+            self.tray_icon.stop()
+        self.root.destroy()
+    
+    def exit_app(self):
+        self.listening = False
+        if self.tray_icon:
+            self.tray_icon.stop()
+        self.root.quit()
 
 
 if __name__ == "__main__":
